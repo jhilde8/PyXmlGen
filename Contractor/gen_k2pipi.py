@@ -41,7 +41,10 @@ sum and difference, in analysis.
 The fixed chains depend only on the kaon and pions, so one task reads each
 pion field and builds each chain once for every swept field. The load phase
 is serial-read bound (one HDF5 stream per task), which is why the loops and
-types share a task rather than splitting it.
+types share a task rather than splitting it. The exception is SPLIT_TAGS (h16),
+where the EMF reads alone exceed a day: there the s and l loops are separate
+tasks, the mix going with the s loop, and their contraction names carry
+_<f>loop before _noavg so the two tasks' files differ.
 
 The subtraction operator. The mix field with Identity, config.MIX_GAMMAS'
 first gamma, is sbar gamma5 d in the same counting (B79-B86). Its legs are an
@@ -56,8 +59,8 @@ after its last, and the contractions here are grouped by pion pair {p, -p},
 so at most the kaon and two pion fields are resident, plus the fixed chains
 (dense light W x dense strange W per dt), all held until the sweep.
 
-Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>].xml, no
-width when unsmeared, with TRAJ_START / TRAJ_END left for the submission
+Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>][.<f>loop].xml,
+no width when unsmeared, the loop only for SPLIT_TAGS, with TRAJ_START / TRAJ_END left for the submission
 script to substitute, as for the CG. Correlators to contract_k2pipi[_<tag>],
 one file per contraction.
 """
@@ -77,6 +80,9 @@ LOOPS = ("s", "l")
 EMF_TYPES = (0, 1, 2, 3)
 SM_GAMMAS = ["GammaMU", "GammaMUGamma5"]
 MIX_GAMMA = config.MIX_GAMMAS.split()[0]
+# Tags whose s and l loops go to separate tasks: at h16 one task's EMF reads
+# alone exceed a day.
+SPLIT_TAGS = {"h16"}
 TSEPS = [16, 24, 32]
 DELTA = 8
 # Last K-Q separation; the signal is gone well before 31.
@@ -100,12 +106,12 @@ def pion_pairs():
     return pairs
 
 
-def swept_fields(job, preset, acc, gammas):
-    """Register every EMF of LOOPS x EMF_TYPES x `gammas`, then the mix, at
-    accuracy `acc`; return their names in that order."""
+def swept_fields(job, preset, acc, gammas, loops, mix):
+    """Register every EMF of `loops` x EMF_TYPES x `gammas`, then the mix if
+    `mix`, at accuracy `acc`; return their names in that order."""
     swept = []
     row, col = config.field_axes("emf")
-    for loop in LOOPS:
+    for loop in loops:
         for emf_type in EMF_TYPES:
             for family in gammas:
                 io = emf_ioname(emf_type, family)
@@ -114,6 +120,8 @@ def swept_fields(job, preset, acc, gammas):
                                file=f"{preset['base']}/emf_{loop}loop_{preset['tag']}{acc}.@traj@/{io}.h5",
                                dataset=io, row=row, col=col)
                 swept.append(name)
+    if not mix:
+        return swept
     io = ioname(MIX_GAMMA, REST)
     name = f"mix{acc}_{io}"
     row, col = config.field_axes("mix")
@@ -124,11 +132,13 @@ def swept_fields(job, preset, acc, gammas):
     return swept
 
 
-def build(preset, smear, gammas, tseps, delta, output):
-    """The task: types 3 and 4 against every swept field, for every accuracy
-    of the preset, kaon and pions at one smearing."""
+def build(preset, smear, gammas, loops, mix, tseps, delta, output):
+    """One task: types 3 and 4 against the EMFs of `loops` (and the mix if
+    `mix`), for every accuracy of the preset, kaon and pions at one smearing."""
     job = K2pipiJob(config.N_T, output, "TRAJ_START", "TRAJ_END")
     translations = f"0..{config.N_T - 1}"
+    # A task holding one loop of a split names it, so the tasks' files differ.
+    tail = "" if len(loops) == len(LOOPS) else f"_{loops[0]}loop"
 
     # The kaon WW field is W x W, so it carries no accuracy.
     kaon = f"ls_ww{smear}_{mom_tag(REST)}"
@@ -138,9 +148,9 @@ def build(preset, smear, gammas, tseps, delta, output):
                    dataset=ioname(config.IDENTITY, REST), row=row, col=col)
 
     for acc in preset["accuracies"]:
-        swept = swept_fields(job, preset, acc, gammas)
+        swept = swept_fields(job, preset, acc, gammas, loops, mix)
 
-        job.add_contraction(name=f"T4{acc}_{kaon}_noavg", terms=[(kaon, 0)],
+        job.add_contraction(name=f"T4{acc}_{kaon}{tail}_noavg", terms=[(kaon, 0)],
                             swept=swept, translations=translations, min_t=0,
                             max_t=MAX_T, translation_average=False)
 
@@ -157,7 +167,7 @@ def build(preset, smear, gammas, tseps, delta, output):
                     tag = product_tag(p, order, delta)
                     for tsep in tseps:
                         job.add_contraction(
-                            name=f"T3_{stem}_{tag}_t{tsep}_{kaon}_noavg",
+                            name=f"T3_{stem}_{tag}_t{tsep}_{kaon}{tail}_noavg",
                             terms=[(left, tsep + dl), (right, tsep + dr), (kaon, 0)],
                             swept=swept, translations=translations,
                             min_t=0, max_t=tsep, translation_average=False)
@@ -193,13 +203,20 @@ def main():
     gammas = config.EMF_GAMMA_FAMILIES.split() if args.all_gammas else SM_GAMMAS
 
     out_dir = Path(config.OUTPUT_ROOT) / "contractor" / "k2pipi"
-    job = build(preset, smear, gammas, args.tseps, args.delta, output)
-    path = job.write(out_dir / f"par.k2pipi.{args.tag}{smear.replace('_', '.', 1)}.xml")
-    n_swept = len({e for _, s, *_ in job.contractions.values() for e in s})
-    print(f"wrote {path}: {len(job.contractions)} contractions, {n_swept} swept "
-          f"field(s) ({' '.join(gammas)} x {len(LOOPS)} loops x {len(EMF_TYPES)} "
-          f"types + mix, per accuracy), kaon and pions {args.width}, tseps "
-          f"{' '.join(map(str, args.tseps))}, Delta {args.delta}")
+    stem = f"par.k2pipi.{args.tag}{smear.replace('_', '.', 1)}"
+    if args.tag in SPLIT_TAGS:
+        tasks = [((loop,), loop == LOOPS[0], f"{stem}.{loop}loop.xml") for loop in LOOPS]
+    else:
+        tasks = [(LOOPS, True, f"{stem}.xml")]
+    for loops, mix, filename in tasks:
+        job = build(preset, smear, gammas, loops, mix, args.tseps, args.delta, output)
+        path = job.write(out_dir / filename)
+        n_swept = len({e for _, s, *_ in job.contractions.values() for e in s})
+        print(f"wrote {path}: {len(job.contractions)} contractions, {n_swept} swept "
+              f"field(s) ({' '.join(gammas)} x {'/'.join(loops)} loop(s) x "
+              f"{len(EMF_TYPES)} types{' + mix' if mix else ''}, per accuracy)")
+    print(f"  kaon and pions {args.width}, tseps {' '.join(map(str, args.tseps))}, "
+          f"Delta {args.delta}")
     print(f"  correlators   {output}/")
 
 
