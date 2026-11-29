@@ -10,9 +10,17 @@
     gen_contract_2pt.py --pairs all --no-average --tag h8 \\
         --traj-start 1400 --traj-end 1700 --traj-step 20
                                          every pion momentum pair, per source
+    gen_contract_2pt.py --channel pion --no-average --tag h16 \\
+        --width w2p03_n11 w4p1_n45 --traj-start 1380
+                                         back-to-back pions, one par file per
+                                         momentum and width
 
 One par file per momentum, holding every two-point function at that momentum
 for every smearing state: unsmeared plus each rung of config.SMEAR_LADDER.
+--width selects states instead, and then each selected state gets its own par
+file per momentum, so a task holds only that state's fields (at 16 hits a
+non-zero pion momentum is two ~120 GB fields per state). It also restricts
+--pairs all to the selected states, one par file each as before.
 
 All pairs (--pairs all). The pion only, for every unordered pair of the 27
 momenta: 378 contractions per smearing state, one par file per state, the
@@ -72,8 +80,8 @@ group. Every name is distinct, so all par files of a preset share one
 correlator directory, <name>.<traj>.h5 each.
 
 Par files all land in output/contractor/ as par.<tag>.xml, tag being
-2pt_<momentum> plus trailing modifiers (_ama, _noavg), so tag, par file and
-log line up.
+2pt_<momentum> (2pt_<momentum>_<width> with --width) plus trailing modifiers
+(_ama, _noavg), so tag, par file and log line up.
 
 Axes come from config.field_axes: the left leg is the row, dense for a W --
 W_s for sl, W_l for ls and pi -- and the right leg the expanded V col.
@@ -213,6 +221,10 @@ def main():
     parser.add_argument("--tag", default=PRESETS["production"]["tag"],
                         help="hit tag of the fields: hN for N sloppy hits, or "
                              "ama for the AMA hit, sloppy and exact")
+    widths = [s[1:] or "unsmeared" for s in smearings()]
+    parser.add_argument("--width", nargs="+", choices=widths,
+                        help="smearing states to generate, each in its own par "
+                             "files (default: every state, together)")
     parser.add_argument("--traj-start", type=int, default=TRAJ)
     parser.add_argument("--traj-end", type=int,
                         help="exclusive, as trajCounter (default: start + 1)")
@@ -236,15 +248,21 @@ def main():
     suffix = ("" if args.tag == PRESETS["production"]["tag"] else f"_{args.tag}") \
         + ("_noavg" if args.no_average else "")
 
+    smears = smearings() if args.width is None else \
+        ["" if w == "unsmeared" else f"_{w}" for w in args.width]
     if args.pairs == "all":
         jobs = [(f"2pt_pion_pairs_{smear[1:] or 'unsmeared'}", pion_pairs(), [smear])
-                for smear in smearings()]
+                for smear in smears]
     else:
         channels = CHANNELS if "all" in args.channel else \
             tuple(c for c in CHANNELS if c in args.channel)
         stem = "2pt" if channels == CHANNELS else "2pt_" + "_".join(channels)
-        jobs = [(f"{stem}_{mom}", products, smearings())
-                for mom, products in momenta(channels)]
+        if args.width is None:
+            jobs = [(f"{stem}_{mom}", products, smears)
+                    for mom, products in momenta(channels)]
+        else:
+            jobs = [(f"{stem}_{mom}_{smear[1:] or 'unsmeared'}", products, [smear])
+                    for mom, products in momenta(channels) for smear in smears]
 
     for tag, products, smears in jobs:
         build(products, preset, not args.no_average, smears, trajs).write(
