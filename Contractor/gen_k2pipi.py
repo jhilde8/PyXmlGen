@@ -17,6 +17,14 @@ expressions. Every p of config.PION_MOM is pi_a once, so each back-to-back
 pair gives four contractions per tsep (p or -p on the left, dR or dL). The
 EMF is swept at tau = 0..tsep.
 
+K -> sigma type 3. The at-rest sigma (the ll Identity field, smeared as the
+pions) in place of the pion pair, at tsep from the kaon,
+
+    T3s = tr[sigma(dt + tsep) WW_K(dt) VV_Q(dt + tau)],  tau = 0..tsep,
+
+the type 3 sigma of the paper (B37-B52). Its type 4 is the same T4 times the
+sigma bubble, so it needs nothing here.
+
 Type 4. The kaon and the operator close on their own,
 
     T4 = tr[WW_K(dt) VV_Q(dt + tau)],  tau = 0..MAX_T,
@@ -56,7 +64,8 @@ mix (mix_Identity_0_0_0).
 
 Memory. The contractor loads each fixed field at its first use and frees it
 after its last, and the contractions here are grouped by pion pair {p, -p},
-so at most the kaon and two pion fields are resident, plus the fixed chains
+and the sigma's after them, so at most the kaon and two pion fields (or the
+sigma) are resident, plus the fixed chains
 (dense light W x dense strange W per dt), all held until the sweep.
 
 Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>][.<f>loop].xml,
@@ -171,6 +180,17 @@ def build(preset, smear, gammas, loops, mix, tseps, delta, output):
                             terms=[(left, tsep + dl), (right, tsep + dr), (kaon, 0)],
                             swept=swept, translations=translations,
                             min_t=0, max_t=tsep, translation_average=False)
+
+        sigma = f"ll{acc}{smear}_{mom_tag(REST)}"
+        row, col = config.field_axes("ll")
+        job.add_matrix(name=sigma,
+                       file=field_file("ll", config.IDENTITY, REST, preset, acc, smear),
+                       dataset=ioname(config.IDENTITY, REST), row=row, col=col)
+        for tsep in tseps:
+            job.add_contraction(name=f"T3_{sigma}_t{tsep}_{kaon}{tail}_noavg",
+                                terms=[(sigma, tsep), (kaon, 0)],
+                                swept=swept, translations=translations,
+                                min_t=0, max_t=tsep, translation_average=False)
     return job
 
 
