@@ -68,10 +68,17 @@ and the sigma's after them, so at most the kaon and two pion fields (or the
 sigma) are resident, plus the fixed chains
 (dense light W x dense strange W per dt), all held until the sweep.
 
-Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>][.<f>loop].xml,
+Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>][.single][.<f>loop].xml,
 no width when unsmeared, the loop only for SPLIT_TAGS, with TRAJ_START / TRAJ_END left for the submission
-script to substitute, as for the CG. Correlators to contract_k2pipi[_<tag>],
+script to substitute, as for the CG. Correlators to contract_k2pipi[_<tag>][_single],
 one file per contraction.
+
+Storage precision study (--cast-single). The same par files, for
+K2pipiContractorDenseCast, which rounds every field (the fixed ones as they
+load, each swept slice as it is read) to single precision and contracts in
+double: what storing the fields in single precision would give. The
+correlators go to contract_k2pipi[_<tag>]_single, beside the double ones they
+are compared against, and the par files carry .single.
 """
 import argparse
 import sys
@@ -209,6 +216,9 @@ def main():
                         help="kaon to nearer-pion separations of type 3")
     parser.add_argument("--delta", type=int, default=DELTA,
                         help="pion separation of type 3")
+    parser.add_argument("--cast-single", action="store_true",
+                        help="for K2pipiContractorDenseCast: correlators to "
+                             "<out>_single, par files tagged .single")
     args = parser.parse_args()
 
     if max(args.tseps) + args.delta >= config.N_T:
@@ -218,12 +228,13 @@ def main():
     ama = args.tag == PRESETS["ama"]["tag"]
     preset = dict(PRESETS["ama" if ama else "production"], tag=args.tag)
     suffix = "" if args.tag == PRESETS["production"]["tag"] else f"_{args.tag}"
-    output = f"{config.CONTRACTION_ROOT}/contract_k2pipi{suffix}"
+    cast = "_single" if args.cast_single else ""
+    output = f"{config.CONTRACTION_ROOT}/contract_k2pipi{suffix}{cast}"
     smear = "" if args.width == "unsmeared" else f"_{args.width}"
     gammas = config.EMF_GAMMA_FAMILIES.split() if args.all_gammas else SM_GAMMAS
 
     out_dir = Path(config.OUTPUT_ROOT) / "contractor" / "k2pipi"
-    stem = f"par.k2pipi.{args.tag}{smear.replace('_', '.', 1)}"
+    stem = f"par.k2pipi.{args.tag}{smear.replace('_', '.', 1)}{cast.replace('_', '.')}"
     if args.tag in SPLIT_TAGS:
         tasks = [((loop,), loop == LOOPS[0], f"{stem}.{loop}loop.xml") for loop in LOOPS]
     else:

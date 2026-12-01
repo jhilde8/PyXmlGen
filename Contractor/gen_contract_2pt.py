@@ -81,7 +81,13 @@ correlator directory, <name>.<traj>.h5 each.
 
 Par files all land in output/contractor/ as par.<tag>.xml, tag being
 2pt_<momentum> (2pt_<momentum>_<width> with --width) plus trailing modifiers
-(_ama, _noavg), so tag, par file and log line up.
+(_ama, _noavg, _single), so tag, par file and log line up.
+
+Storage precision study (--cast-single). The same par files, for
+FlexibleContractorDenseCast, which rounds every field to single precision on
+read and contracts in double: what storing the fields in single precision
+would give. The correlators go to <out>_single, beside the double ones they
+are compared against, and the par files carry _single.
 
 Axes come from config.field_axes: the left leg is the row, dense for a W --
 W_s for sl, W_l for ls and pi -- and the right leg the expanded V col.
@@ -225,6 +231,9 @@ def main():
     parser.add_argument("--width", nargs="+", choices=widths,
                         help="smearing states to generate, each in its own par "
                              "files (default: every state, together)")
+    parser.add_argument("--cast-single", action="store_true",
+                        help="for FlexibleContractorDenseCast: correlators to "
+                             "<out>_single, par files tagged _single")
     parser.add_argument("--traj-start", type=int, default=TRAJ)
     parser.add_argument("--traj-end", type=int,
                         help="exclusive, as trajCounter (default: start + 1)")
@@ -238,6 +247,8 @@ def main():
     if args.tag != preset["tag"]:
         preset["tag"] = args.tag
         preset["out"] += f"_{args.tag}"
+    if args.cast_single:
+        preset["out"] += "_single"
     trajs = (args.traj_start,
              args.traj_end if args.traj_end is not None else args.traj_start + 1,
              args.traj_step)
@@ -246,7 +257,7 @@ def main():
     # The job tag names the par file, the job's diskVectorDir, and -- by the
     # submission scripts' convention -- the log. Modifiers trail the momentum.
     suffix = ("" if args.tag == PRESETS["production"]["tag"] else f"_{args.tag}") \
-        + ("_noavg" if args.no_average else "")
+        + ("_noavg" if args.no_average else "") + ("_single" if args.cast_single else "")
 
     smears = smearings() if args.width is None else \
         ["" if w == "unsmeared" else f"_{w}" for w in args.width]
