@@ -5,7 +5,9 @@ Test_figure8_compare (A2AFourQuarkContractionMT, and later A2AFigureEight).
 
 Each closer module <name> writes <dir>/<name>.<traj>.h5 with one group per
 (gamma pair, structure) named <name>_<g1>_<g2>_sort<n>, holding a complex
-'correlator' vector over the operator window. Datasets are matched across
+'correlator' vector over the operator window -- an attribute of the group
+when short (Grid's HDF5 writer), a dataset otherwise. Both are read and
+matched across
 modules by stripping the module-name prefix, so any two closers with the
 same gammas and sctypes can be compared.
 
@@ -38,12 +40,14 @@ def to_complex(raw):
 def load(path, module):
     out = {}
 
+    def strip(name):
+        return name[len(module) + 1:] if name.startswith(module + "_") else name
+
     def visit(name, obj):
         if isinstance(obj, h5py.Dataset):
-            key = name
-            if key.startswith(module + "_"):
-                key = key[len(module) + 1:]
-            out[key] = to_complex(obj[()])
+            out[strip(name)] = to_complex(obj[()])
+        for attr, val in obj.attrs.items():
+            out[strip(name) + "/" + attr] = to_complex(np.asarray(val))
 
     with h5py.File(path, "r") as f:
         f.visititems(visit)
