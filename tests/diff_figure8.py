@@ -17,6 +17,16 @@ Usage:
 
 Per pair it prints the relative L2 difference of every dataset, the worst
 one, and PASS/FAIL against tol; the exit code is non-zero if any pair fails.
+
+A2AFigureEight mode (--fig8 <name>): the file written by Test_figure8_gpu,
+<dir>/<name>_<ioname>_t<tsep>.<traj>.h5, holds <g1>_<g2>_sort<n>_dt_<tK>,
+a length-nt correlator over tau = t_op - t_K. Its dt_<th> entries, sliced
+to tau = dmin .. dmin + len - 1, are matched against the reference's
+<g1>_<g2>_sort<n> window vectors. The reference may live in another job's
+directory (--ref-dir):
+
+    python3 diff_figure8.py --ref-dir <masaaki>/fq_out --dir fq_out \\
+        --ref fq_B --fig8 fig8 --ioname Gamma5_0_0_0 --tsep 3 --th 14 --dmin 0
 """
 
 import argparse
@@ -82,31 +92,67 @@ def compare(ref_name, ref, test_name, test, tol, verbose):
     return ok
 
 
+def fig8_window(fig8, ref, th, dmin):
+    """Map A2AFigureEight entries at t_K = th onto the reference's keys."""
+    out = {}
+    tag = f"_dt_{th}"
+    for k, v in fig8.items():
+        stem, sep, attr = k.partition("/")
+        if not stem.endswith(tag):
+            continue
+        key = stem[:-len(tag)] + sep + attr
+        n = len(ref[key]) if key in ref else len(v) - dmin
+        out[key] = v[dmin:dmin + n]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir", default="fq_out")
+    ap.add_argument("--ref-dir", default=None, help="reference directory (default --dir)")
     ap.add_argument("--traj", type=int, default=0)
     ap.add_argument("--ref", default="fq_B")
     ap.add_argument("--test", nargs="+", default=["fq_A", "fq_AB"])
+    ap.add_argument("--fig8", default=None, help="A2AFigureEight module name")
+    ap.add_argument("--ioname", default="Gamma5_0_0_0")
+    ap.add_argument("--tsep", type=int, default=None)
+    ap.add_argument("--th", type=int, default=None)
+    ap.add_argument("--dmin", type=int, default=0)
     ap.add_argument("--tol", type=float, default=1e-10)
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
 
-    def path(m):
-        return os.path.join(args.dir, f"{m}.{args.traj}.h5")
+    ref_dir = args.ref_dir or args.dir
 
-    ref = load(path(args.ref), args.ref)
+    def path(d, m):
+        return os.path.join(d, f"{m}.{args.traj}.h5")
+
+    ref = load(path(ref_dir, args.ref), args.ref)
     if not ref:
-        print(f"ERROR: no datasets in {path(args.ref)}")
+        print(f"ERROR: no datasets in {path(ref_dir, args.ref)}")
         return 1
+
+    if args.fig8:
+        if args.tsep is None or args.th is None:
+            ap.error("--fig8 needs --tsep and --th")
+        stem = f"{args.fig8}_{args.ioname}_t{args.tsep}"
+        p = path(args.dir, stem)
+        if not os.path.exists(p):
+            print(f"\n{stem}: MISSING file {p}")
+            return 1
+        test = fig8_window(load(p, args.fig8), ref, args.th, args.dmin)
+        name = f"{stem} dt_{args.th} tau {args.dmin}.."
+        return 0 if compare(args.ref, ref, name, test, args.tol, args.verbose) else 1
+
     all_ok = True
     for m in args.test:
-        if not os.path.exists(path(m)):
-            print(f"\n{m}: MISSING file {path(m)}")
+        if not os.path.exists(path(args.dir, m)):
+            print(f"\n{m}: MISSING file {path(args.dir, m)}")
             all_ok = False
             continue
-        all_ok = compare(args.ref, ref, m, load(path(m), m), args.tol, args.verbose) and all_ok
+        all_ok = compare(args.ref, ref, m, load(path(args.dir, m), m),
+                         args.tol, args.verbose) and all_ok
     return 0 if all_ok else 1
 
 
