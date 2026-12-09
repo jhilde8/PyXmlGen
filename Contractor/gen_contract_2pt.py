@@ -36,10 +36,10 @@ single-pion two-point functions.
 
 --tag picks the whole input. ama is the AMA preset: the 1-hit fields under
 MF_AMA_BASE, sloppy and exact in each par file. Any hN is the production
-preset with that tag (mf_pi_<tag>...). A tag other than h8 also goes on the
-correlator directory, contract_2pt_<tag>,
+preset with that tag (mf_pi_<tag>...). A given tag, h8 included, also goes on
+the correlator directory, contract_2pt_<tag>, and the par files (_<tag>),
 because correlator names carry no hit count and an h8 configuration can also
-have h16 fields.
+have h16 fields. Without --tag the fields are h8 and nothing is tagged.
 
     kaon   tr[sl(t) ls(0)]               at rest only, so only in p000
     sigma  tr[ll(t) ll(0)]               at rest only, so only in p000
@@ -224,9 +224,11 @@ def main():
                         help="all: the pion for every unordered momentum pair, "
                              "one par file per smearing state (--channel is "
                              "ignored)")
-    parser.add_argument("--tag", default=PRESETS["production"]["tag"],
+    parser.add_argument("--tag",
                         help="hit tag of the fields: hN for N sloppy hits, or "
-                             "ama for the AMA hit, sloppy and exact")
+                             "ama for the AMA hit, sloppy and exact; on the "
+                             "output directory and par files (default: h8 "
+                             "fields, untagged)")
     widths = [s[1:] or "unsmeared" for s in smearings()]
     parser.add_argument("--width", nargs="+", choices=widths,
                         help="smearing states to generate, each in its own par "
@@ -241,10 +243,10 @@ def main():
     args = parser.parse_args()
 
     # The tag picks everything: ama is the AMA preset, any hN the production
-    # one with that tag.
+    # one with that tag. A given hN tag, h8 too, goes on the output directory.
     ama = args.tag == PRESETS["ama"]["tag"]
     preset = dict(PRESETS["ama" if ama else "production"])
-    if args.tag != preset["tag"]:
+    if args.tag is not None and not ama:
         preset["tag"] = args.tag
         preset["out"] += f"_{args.tag}"
     if args.cast_single:
@@ -256,7 +258,7 @@ def main():
 
     # The job tag names the par file, the job's diskVectorDir, and -- by the
     # submission scripts' convention -- the log. Modifiers trail the momentum.
-    suffix = ("" if args.tag == PRESETS["production"]["tag"] else f"_{args.tag}") \
+    suffix = ("" if args.tag is None else f"_{args.tag}") \
         + ("_noavg" if args.no_average else "") + ("_single" if args.cast_single else "")
 
     smears = smearings() if args.width is None else \
