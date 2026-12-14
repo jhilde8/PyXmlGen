@@ -1,40 +1,50 @@
 #!/usr/bin/env python3
 """
-diff_figure8.py -- compare the four-quark correlator files written by
-Test_figure8_compare (A2AFourQuarkContractionMT, and later A2AFigureEight).
+diff_figure8.py -- compare two figure-8 correlator files.
 
-Each closer module <name> writes <dir>/<name>.<traj>.h5 with one group per
-(gamma pair, structure) named <name>_<g1>_<g2>_sort<n>, holding a complex
-'correlator' vector over the operator window -- an attribute of the group
-when short (Grid's HDF5 writer), a dataset otherwise. Both are read and
-matched across
-modules by stripping the module-name prefix, so any two closers with the
-same gammas and sctypes can be compared.
+    python3 diff_figure8.py REF.h5 TEST.h5 [--th T --dmin D] [--tol 1e-10] [--verbose]
 
-Usage:
-    python3 diff_figure8.py [--dir fq_out] [--traj 0] [--ref fq_B]
-                            [--test fq_A fq_AB] [--tol 1e-10] [--verbose]
+Two file formats are understood, told apart by their dataset names:
 
-Per pair it prints the relative L2 difference of every dataset, the worst
-one, and PASS/FAIL against tol; the exit code is non-zero if any pair fails.
+  MT    A2AFourQuarkContractionMT (Test_figure8_compare), <name>.<traj>.h5:
+        groups <name>_<g1>_<g2>_sort<n> with a complex 'correlator' over the
+        operator window th + [dmin, dmax] -- an attribute when short (Grid's
+        HDF5 writer), a dataset otherwise. The <name>_ prefix (the file name
+        up to the first '.') is stripped, so any two closers with the same
+        gammas and sctypes match.
 
-A2AFigureEight mode (--fig8 <name>): the file written by Test_figure8_gpu,
-<dir>/<name>_<ioname>_t<tsep>.<traj>.h5, holds <g1>_<g2>_sort<n>_dt_<tK>,
-a length-nt correlator over tau = t_op - t_K. Its dt_<th> entries, sliced
-to tau = dmin .. dmin + len - 1, are matched against the reference's
-<g1>_<g2>_sort<n> window vectors. The reference may live in another job's
-directory (--ref-dir):
+  fig8  A2AFigureEight (Test_figure8_gpu), <name>_<ioname>_t<tsep>.<traj>.h5:
+        <g1>_<g2>_sort<n>_dt_<tK>, a length-nt correlator over
+        tau = t_op - t_K, for every t_K.
 
-    python3 diff_figure8.py --ref-dir <masaaki>/fq_out --dir fq_out \\
-        --ref fq_B --fig8 fig8 --ioname Gamma5_0_0_0 --tsep 3 --th 14 --dmin 0
+MT vs MT and fig8 vs fig8 compare every common key. MT vs fig8 (in either
+order) takes the fig8 dt_<th> entries, slices them to
+tau = dmin .. dmin + len - 1 and matches them against the MT window
+vectors; --th and --dmin are the values the compare test was run with.
+
+Prints the relative L2 difference of every dataset over tol (all with
+--verbose), the worst one, and PASS/FAIL; the exit code is non-zero on FAIL.
+
+Examples:
+    # Masaaki route A vs route B (compare test run with --all-routes)
+    python3 diff_figure8.py fq_out/fq_B.0.h5 fq_out/fq_A.0.h5
+    # CPU MT vs GPU A2AFigureEight
+    python3 diff_figure8.py cpu/fq_out/fq_B.0.h5 \\
+        gpu/fq_out/fig8_Gamma5_0_0_0_t3.0.h5 --th 14 --dmin 0
+    # GPU regression, every output file of two runs
+    for f in old/fq_out/fig8_*.h5; do
+        python3 diff_figure8.py $f new/fq_out/$(basename $f) --tol 1e-12; done
 """
 
 import argparse
 import os
+import re
 import sys
 
 import h5py
 import numpy as np
+
+FIG8_KEY = re.compile(r"_dt_\d+(/|$)")
 
 
 def to_complex(raw):
@@ -47,7 +57,9 @@ def to_complex(raw):
     return raw.astype(np.complex128)
 
 
-def load(path, module):
+def load(path):
+    """All datasets and attributes, keyed with the module prefix stripped."""
+    module = os.path.basename(path).split(".")[0]
     out = {}
 
     def strip(name):
@@ -62,6 +74,10 @@ def load(path, module):
     with h5py.File(path, "r") as f:
         f.visititems(visit)
     return out
+
+
+def is_fig8(data):
+    return any(FIG8_KEY.search(k) for k in data)
 
 
 def compare(ref_name, ref, test_name, test, tol, verbose):
@@ -81,7 +97,10 @@ def compare(ref_name, ref, test_name, test, tol, verbose):
             ok = False
             continue
         n2 = np.sum(np.abs(a) ** 2)
-        rel = np.sqrt(np.sum(np.abs(b - a) ** 2) / n2) if n2 > 0 else np.inf
+        d2 = np.sum(np.abs(b - a) ** 2)
+        # A zero reference (e.g. a t_K outside --translations) passes only
+        # if the test is zero too.
+        rel = np.sqrt(d2 / n2) if n2 > 0 else (0.0 if d2 == 0 else np.inf)
         if rel > worst or worst_key is None:
             worst_key, worst = k, rel
         if verbose or rel > tol:
@@ -92,8 +111,8 @@ def compare(ref_name, ref, test_name, test, tol, verbose):
     return ok
 
 
-def fig8_window(fig8, ref, th, dmin):
-    """Map A2AFigureEight entries at t_K = th onto the reference's keys."""
+def fig8_window(fig8, mt, th, dmin):
+    """Map A2AFigureEight entries at t_K = th onto the MT file's keys."""
     out = {}
     tag = f"_dt_{th}"
     for k, v in fig8.items():
@@ -101,7 +120,7 @@ def fig8_window(fig8, ref, th, dmin):
         if not stem.endswith(tag):
             continue
         key = stem[:-len(tag)] + sep + attr
-        n = len(ref[key]) if key in ref else len(v) - dmin
+        n = len(mt[key]) if key in mt else len(v) - dmin
         out[key] = v[dmin:dmin + n]
     return out
 
@@ -109,51 +128,35 @@ def fig8_window(fig8, ref, th, dmin):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dir", default="fq_out")
-    ap.add_argument("--ref-dir", default=None, help="reference directory (default --dir)")
-    ap.add_argument("--traj", type=int, default=0)
-    ap.add_argument("--ref", default="fq_B")
-    ap.add_argument("--test", nargs="+", default=["fq_A", "fq_AB"])
-    ap.add_argument("--fig8", default=None, help="A2AFigureEight module name")
-    ap.add_argument("--ioname", default="Gamma5_0_0_0")
-    ap.add_argument("--tsep", type=int, default=None)
-    ap.add_argument("--th", type=int, default=None)
-    ap.add_argument("--dmin", type=int, default=0)
+    ap.add_argument("ref", help="reference file")
+    ap.add_argument("test", help="file to check")
+    ap.add_argument("--th", type=int, default=None, help="t_K of the MT file (MT vs fig8)")
+    ap.add_argument("--dmin", type=int, default=None, help="dmin of the MT file (MT vs fig8)")
     ap.add_argument("--tol", type=float, default=1e-10)
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
 
-    ref_dir = args.ref_dir or args.dir
-
-    def path(d, m):
-        return os.path.join(d, f"{m}.{args.traj}.h5")
-
-    ref = load(path(ref_dir, args.ref), args.ref)
-    if not ref:
-        print(f"ERROR: no datasets in {path(ref_dir, args.ref)}")
-        return 1
-
-    if args.fig8:
-        if args.tsep is None or args.th is None:
-            ap.error("--fig8 needs --tsep and --th")
-        stem = f"{args.fig8}_{args.ioname}_t{args.tsep}"
-        p = path(args.dir, stem)
+    for p in (args.ref, args.test):
         if not os.path.exists(p):
-            print(f"\n{stem}: MISSING file {p}")
+            print(f"ERROR: missing file {p}")
             return 1
-        test = fig8_window(load(p, args.fig8), ref, args.th, args.dmin)
-        name = f"{stem} dt_{args.th} tau {args.dmin}.."
-        return 0 if compare(args.ref, ref, name, test, args.tol, args.verbose) else 1
+    ref, test = load(args.ref), load(args.test)
+    for p, d in ((args.ref, ref), (args.test, test)):
+        if not d:
+            print(f"ERROR: no datasets in {p}")
+            return 1
 
-    all_ok = True
-    for m in args.test:
-        if not os.path.exists(path(args.dir, m)):
-            print(f"\n{m}: MISSING file {path(args.dir, m)}")
-            all_ok = False
-            continue
-        all_ok = compare(args.ref, ref, m, load(path(args.dir, m), m),
-                         args.tol, args.verbose) and all_ok
-    return 0 if all_ok else 1
+    ref_name, test_name = args.ref, args.test
+    if is_fig8(ref) != is_fig8(test):
+        if args.th is None or args.dmin is None:
+            ap.error("MT vs fig8 needs --th and --dmin (the compare test's values)")
+        win = f" dt_{args.th} tau {args.dmin}.."
+        if is_fig8(ref):
+            ref, ref_name = fig8_window(ref, test, args.th, args.dmin), ref_name + win
+        else:
+            test, test_name = fig8_window(test, ref, args.th, args.dmin), test_name + win
+
+    return 0 if compare(ref_name, ref, test_name, test, args.tol, args.verbose) else 1
 
 
 if __name__ == "__main__":
