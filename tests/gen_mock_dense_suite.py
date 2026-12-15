@@ -7,7 +7,7 @@ one (nt, rows, cols) file for Masaaki's tools and as timeSliceIO for ours, so
 the comparison also exercises both of our reader paths. Written under <run dir>:
 
     in_single/, in_ts/            the fields
-    par.product.{ref,test}.xml    A2AMesonFieldProduct / A2APixPi
+    par.product.{ref,test}.xml    A2AMesonFieldProduct / A2AMesonFieldProductJH
     par.flexible.{ref,test}.xml   FlexibleContractorDWC / FlexibleContractorDense
     par.bubble.{ref,test}.xml     BubbleContractorDWC / BubbleContractorDense
     par.k2pipi.{ref,test}.xml     K2pipiContractorDWC / K2pipiContractorDense
@@ -129,7 +129,7 @@ BUBBLES = {
     "b_vvww":   [("vv_l", 0), ("ww_l", 1)],
 }
 
-# Pairs that must agree: tr of an A2APixPi product against the 2-term trace
+# Pairs that must agree: tr of an A2AMesonFieldProductJH product against the 2-term trace
 # of its factors.
 IDENTITIES = [("b_prod", "b_pair"), ("b_prodL", "b_pairL")]
 
@@ -192,7 +192,7 @@ def add_base(job, name, single_file):
 
 
 def products_test():
-    """A2APixPi on both copies of every field; returns each product's
+    """A2AMesonFieldProductJH on both copies of every field; returns each product's
     a2aMatrix entry for the contractor jobs."""
     job = PixPiJob(NT, *TRAJ)
     for name in FIELDS:

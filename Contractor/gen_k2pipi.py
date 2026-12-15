@@ -4,6 +4,8 @@ and kaon/pion width, a single quarter-node task sweeping every EMF.
     gen_k2pipi.py                           h8, kaon and pions unsmeared
     gen_k2pipi.py h4 --width w2p03_n11      the 4-hit fields, sliced or computed
     gen_k2pipi.py h16 --all-gammas          every EMF gamma family
+    gen_k2pipi.py --sigma-only              only K -> sigma type 3, for configs
+                                            contracted before it was added
 
 Type 3. The two pions sit on the kaon's quark line, the operator's loop is in
 the EMF,
@@ -23,7 +25,10 @@ pions) in place of the pion pair, at tsep from the kaon,
     T3s = tr[sigma(dt + tsep) WW_K(dt) VV_Q(dt + tau)],  tau = 0..tsep,
 
 the type 3 sigma of the paper (B37-B52). Its type 4 is the same T4 times the
-sigma bubble, so it needs nothing here.
+sigma bubble, so it needs nothing here. --sigma-only makes a job of these
+alone (same swept fields, mix included), the catch-up for configurations
+whose types 3 and 4 were contracted without them; its contraction names are
+the full job's, so the files land beside the existing ones.
 
 Type 4. The kaon and the operator close on their own,
 
@@ -68,7 +73,7 @@ and the sigma's after them, so at most the kaon and two pion fields (or the
 sigma) are resident, plus the fixed chains
 (dense light W x dense strange W per dt), all held until the sweep.
 
-Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>][.single][.<f>loop].xml,
+Files go to <OUTPUT_ROOT>/contractor/k2pipi/par.k2pipi.<tag>[.<width>][.single][.sigma][.<f>loop].xml,
 no width when unsmeared, the loop only for SPLIT_TAGS, with TRAJ_START / TRAJ_END left for the submission
 script to substitute, as for the CG. Correlators to contract_k2pipi[_<tag>][_single],
 one file per contraction.
@@ -148,9 +153,10 @@ def swept_fields(job, preset, acc, gammas, loops, mix):
     return swept
 
 
-def build(preset, smear, gammas, loops, mix, tseps, delta, output):
+def build(preset, smear, gammas, loops, mix, tseps, delta, output, sigma_only=False):
     """One task: types 3 and 4 against the EMFs of `loops` (and the mix if
-    `mix`), for every accuracy of the preset, kaon and pions at one smearing."""
+    `mix`), for every accuracy of the preset, kaon and pions at one smearing;
+    `sigma_only`: only the K -> sigma type 3."""
     job = K2pipiJob(config.N_T, output, "TRAJ_START", "TRAJ_END")
     translations = f"0..{config.N_T - 1}"
     # A task holding one loop of a split names it, so the tasks' files differ.
@@ -166,13 +172,14 @@ def build(preset, smear, gammas, loops, mix, tseps, delta, output):
     for acc in preset["accuracies"]:
         swept = swept_fields(job, preset, acc, gammas, loops, mix)
 
-        job.add_contraction(name=f"T4{acc}_{kaon}{tail}_noavg", terms=[(kaon, 0)],
-                            swept=swept, translations=translations, min_t=0,
-                            max_t=MAX_T, translation_average=False)
+        if not sigma_only:
+            job.add_contraction(name=f"T4{acc}_{kaon}{tail}_noavg", terms=[(kaon, 0)],
+                                swept=swept, translations=translations, min_t=0,
+                                max_t=MAX_T, translation_average=False)
 
         stem = f"pi{acc}{smear}"
         row, col = config.field_axes("pi")
-        for lefts in pion_pairs():
+        for lefts in [] if sigma_only else pion_pairs():
             for p in lefts:
                 job.add_matrix(name=f"{stem}_{mom_tag(p)}",
                                file=field_file("pi", config.GAMMA5, p, preset, acc, smear),
@@ -216,6 +223,9 @@ def main():
                         help="kaon to nearer-pion separations of type 3")
     parser.add_argument("--delta", type=int, default=DELTA,
                         help="pion separation of type 3")
+    parser.add_argument("--sigma-only", action="store_true",
+                        help="only the K -> sigma type 3 (no type 4, no pions), "
+                             "par files tagged .sigma")
     parser.add_argument("--cast-single", action="store_true",
                         help="for K2pipiContractorDenseCast: correlators to "
                              "<out>_single, par files tagged .single")
@@ -234,13 +244,15 @@ def main():
     gammas = config.EMF_GAMMA_FAMILIES.split() if args.all_gammas else SM_GAMMAS
 
     out_dir = Path(config.OUTPUT_ROOT) / "contractor" / "k2pipi"
-    stem = f"par.k2pipi.{args.tag}{smear.replace('_', '.', 1)}{cast.replace('_', '.')}"
+    stem = (f"par.k2pipi.{args.tag}{smear.replace('_', '.', 1)}{cast.replace('_', '.')}"
+            f"{'.sigma' if args.sigma_only else ''}")
     if args.tag in SPLIT_TAGS:
         tasks = [((loop,), loop == LOOPS[0], f"{stem}.{loop}loop.xml") for loop in LOOPS]
     else:
         tasks = [(LOOPS, True, f"{stem}.xml")]
     for loops, mix, filename in tasks:
-        job = build(preset, smear, gammas, loops, mix, args.tseps, args.delta, output)
+        job = build(preset, smear, gammas, loops, mix, args.tseps, args.delta, output,
+                    args.sigma_only)
         path = job.write(out_dir / filename)
         n_swept = len({e for _, s, *_ in job.contractions.values() for e in s})
         print(f"wrote {path}: {len(job.contractions)} contractions, {n_swept} swept "

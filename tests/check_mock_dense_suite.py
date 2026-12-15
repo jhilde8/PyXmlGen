@@ -12,7 +12,7 @@ section, whose order varies from run to run, so the default tolerance is a
 relative L2 of 1e-13 per dataset.
 
 Bubbles are matched to Masaaki's output by his term stem, rolled by our first
-term's offset. The manifest's identities check that tr of an A2APixPi product
+term's offset. The manifest's identities check that tr of an A2AMesonFieldProductJH product
 equals the 2-term trace of its factors, in both tools' outputs.
 
 K2pipi results are matched per swept field: ours <name>_<swept>[_dt_<dt>]

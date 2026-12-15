@@ -204,8 +204,13 @@ LOOP_BLOCK_STRANGE = config.N_SC
 # 27-momentum phased right pack at RIGHT_BLOCK ran the device out of memory.
 # h8 14288 = 94 x 152; ama 3536 = 34 x 104. The ama job page-faulted once in
 # 16 runs on its last pion field at 136 (2026-11-13), so 104 for margin.
+# h16 26576 = 302 x 88: intermittent OOMs above that, and 88 cost nothing.
 PION_RIGHT_BLOCK = 152
 PION_RIGHT_BLOCK_AMA = 104
+PION_RIGHT_BLOCK_H16 = 88
+
+# mf_ll rightBlock at h16, a factor of 26576 = 176 x 151; RIGHT_BLOCK otherwise.
+SIGMA_RIGHT_BLOCK_H16 = 151
 
 EMF_TYPES = "0 1 2 3"
 
@@ -277,7 +282,9 @@ def build_job(tag, hits=None, accuracies=None, load_loops=False, run_id=None,
     n_lw = config.leg_size("l", "w", n_hit)
     n_sw = config.leg_size("s", "w", n_hit)
     n_sv = config.leg_size("s", "v", n_hit)
-    pion_rb = PION_RIGHT_BLOCK_AMA if tag == "ama" else PION_RIGHT_BLOCK
+    pion_rb = (PION_RIGHT_BLOCK_AMA if tag == "ama"
+               else PION_RIGHT_BLOCK_H16 if n_hit == 16 else PION_RIGHT_BLOCK)
+    sigma_rb = SIGMA_RIGHT_BLOCK_H16 if n_hit == 16 else rb
 
     def out(name):
         return f"{config.TMP_OUTPUT}/{name}"
@@ -379,7 +386,8 @@ def build_job(tag, hits=None, accuracies=None, load_loops=False, run_id=None,
 
         mf("mf_sl", sw, n_sw, lv, config.GAMMA5,   config.KAON_MOM)
         mf("mf_ls", lw, n_lw, sv, config.GAMMA5,   config.KAON_MOM)
-        mf("mf_ll", lw, n_lw, lv, config.IDENTITY, config.SIGMA_MOM)
+        mf("mf_ll", lw, n_lw, lv, config.IDENTITY, config.SIGMA_MOM,
+           right_block=sigma_rb)
         mf("mf_pi", lw, n_lw, lv, config.GAMMA5, config.PION_MOM,
            right_block=pion_rb)
 

@@ -5,7 +5,7 @@
 #
 # e.g. Hadrons/build_cpu/utilities and a scratch directory. Build first with
 #
-#     make A2APixPi A2AMesonFieldCast FlexibleContractorDense K2pipiContractorDense \
+#     make A2AMesonFieldProductJH A2AMesonFieldCast FlexibleContractorDense K2pipiContractorDense \
 #          FlexibleContractorDenseCast K2pipiContractorDenseCast
 #
 # K2pipiContractorDenseCast and FlexibleContractorDenseCast round every input
@@ -31,7 +31,7 @@ here=$(dirname "$(realpath "$0")")
 
 python3 "$here/gen_mock_dense_suite.py" "$run" > /dev/null
 cd "$run"
-"$bin/A2APixPi" par.product.test.xml > log.A2APixPi 2>&1
+"$bin/A2AMesonFieldProductJH" par.product.test.xml > log.A2AMesonFieldProductJH 2>&1
 
 for d in in_single in_ts test; do
     "$bin/A2AMesonFieldCast" --src "$d" --dst "${d}_f" > "log.cast.$d" 2>&1 || true

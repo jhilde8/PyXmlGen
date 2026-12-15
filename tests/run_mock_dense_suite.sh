@@ -5,7 +5,7 @@
 #
 # e.g. Hadrons/build_cpu/utilities and a scratch directory. Build first with
 #
-#     make A2APixPi FlexibleContractorDense BubbleContractorDense \
+#     make A2AMesonFieldProductJH FlexibleContractorDense BubbleContractorDense \
 #          K2pipiContractorDense A2AMesonFieldProduct FlexibleContractorDWC \
 #          BubbleContractorDWC K2pipiContractorDWC
 #
@@ -13,7 +13,7 @@
 # exist: Masaaki's contractor refuses existing disk-vector directories.
 #
 #   1. gen_mock_dense_suite.py writes the fields and every par file.
-#   2. A2AMesonFieldProduct (ref/) vs A2APixPi (test/): diff_a2am_ts.py at
+#   2. A2AMesonFieldProduct (ref/) vs A2AMesonFieldProductJH (test/): diff_a2am_ts.py at
 #      tolerance 0, merged and per-slice. Expected bit for bit.
 #   3. FlexibleContractorDWC (corr_ref/) vs FlexibleContractorDense
 #      (corr_test/), each on its own author's products:
@@ -32,9 +32,9 @@ here=$(dirname "$(realpath "$0")")
 python3 "$here/gen_mock_dense_suite.py" "$run"
 cd "$run"
 
-"$bin/A2AMesonFieldProduct" par.product.ref.xml     > log.A2AMesonFieldProduct 2>&1
-"$bin/A2APixPi"             par.product.test.xml    > log.A2APixPi 2>&1
-echo "== products: A2APixPi vs A2AMesonFieldProduct"
+"$bin/A2AMesonFieldProduct"   par.product.ref.xml   > log.A2AMesonFieldProduct 2>&1
+"$bin/A2AMesonFieldProductJH" par.product.test.xml  > log.A2AMesonFieldProductJH 2>&1
+echo "== products: A2AMesonFieldProductJH vs A2AMesonFieldProduct"
 python3 "$here/../diffs/diff_a2am_ts.py" ref test --tol 0 --mode both | grep -E "^\[|merge  |slice  |OVERALL"
 
 "$bin/FlexibleContractorDWC"   par.flexible.ref.xml  > log.FlexibleContractorDWC 2>&1

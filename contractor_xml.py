@@ -9,7 +9,7 @@ helpers, so the two live side by side rather than one wrapping the other.
 
 The contraction utilities all sit on Hadrons/utilities/A2ADenseContract.hpp:
 
-    PixPiJob       A2APixPi                products C[t] = L[t+dL] R[t+dR]
+    PixPiJob       A2AMesonFieldProductJH  products C[t] = L[t+dL] R[t+dR]
     FlexibleJob    FlexibleContractorDense  N-term source/sink traces
     BubbleJob      BubbleContractorDense    1- and 2-term bubbles, every t
     K2pipiJob      K2pipiContractorDense    tr(fixed chain x swept field)
@@ -137,7 +137,7 @@ class _DenseJob:
 
 
 class PixPiJob(_DenseJob):
-    """An A2APixPi par file: products C[t] = L[t + delta_l] R[t + delta_r],
+    """An A2AMesonFieldProductJH par file: products C[t] = L[t + delta_l] R[t + delta_r],
     one timeSliceIO output per product. The deltas are unsigned with at least
     one zero, so a product is labelled by its unshifted factor. Inputs must be
     base fields: zero time offsets, not products."""

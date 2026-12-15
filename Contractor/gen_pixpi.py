@@ -1,4 +1,6 @@
-"""Two-pion products M for the rest-frame pipi diagrams, built by A2APixPi.
+"""Two-pion products M for the rest-frame pipi diagrams, built by
+A2AMesonFieldProductJH (CPU; the GPU module MContraction::A2APixPi writes the
+same layout).
 
     gen_pixpi.py                          every smearing state, one par file each
     gen_pixpi.py --width w2p03_n11        one state
@@ -10,14 +12,14 @@ apart; R and the type 1, 2 and 3 K -> pipi diagrams multiply its two fields
 into one fixed-time product, source with source and sink with sink. Both time
 orderings are needed, the earlier pion on the left or on the right,
 
-    dR:  M[t] = pi_p(t)       pi_-p(t + Delta)      A2APixPi deltaR = Delta
-    dL:  M[t] = pi_p(t + Delta) pi_-p(t)            A2APixPi deltaL = Delta
+    dR:  M[t] = pi_p(t)       pi_-p(t + Delta)      deltaR = Delta
+    dL:  M[t] = pi_p(t + Delta) pi_-p(t)            deltaL = Delta
 
 for all 27 momenta p (p running over the shell covers pi_-p on the left) and
 every Delta of gen_contract_C: 27 x 2 x 2 = 108 products per smearing state.
 Off-diagonal and moving-frame pairs are not built.
 
-Each product is A2APixPi's full product: rows the left pion's dense W, cols
+Each product is the full product: rows the left pion's dense W, cols
 the right pion's expanded V, so every external time's hit block is there for
 whatever closes it later. One is 128 slices of 2096 x 14288 ComplexD, 61 GB
 at 8 hits, ~6.6 TB per smearing state; one slice is one 2096^2 x 14288 GEMM.
@@ -33,7 +35,7 @@ is the caller's (the -c 16 of the meson fields; never wide from Riker).
 Par files. A production file holds all 27 fields of one smearing state, 1.65
 TB at 8 hits, so one whole Riker node; the AMA set is 1-hit and holds both
 accuracies. --timing holds p001 and p00m1 at --width and their four products
-(dR and dL at each Delta, p001 on the left). A2APixPi logs "Loaded N
+(dR and dL at each Delta, p001 on the left). A2AMesonFieldProductJH logs "Loaded N
 field(s) in X s" and "gather+GEMM X s, write Y s" per product: the
 per-product compute and write rate any production layout is built from.
 """
