@@ -57,23 +57,31 @@ def to_complex(raw):
     return raw.astype(np.complex128)
 
 
-def load(path):
-    """All datasets and attributes, keyed with the module prefix stripped."""
-    module = os.path.basename(path).split(".")[0]
-    out = {}
+FIG8_STEM_TAIL = re.compile(r"_[A-Za-z0-9]+(_-?\d+){3}_t\d+$")
 
-    def strip(name):
-        return name[len(module) + 1:] if name.startswith(module + "_") else name
+
+def load(path):
+    """All datasets and attributes, keyed with the module prefix stripped.
+
+    The prefix is the file stem for MT files (<name>.<traj>.h5); fig8 files
+    (<name>_<ioname>_t<tsep>.<traj>.h5) prefix only <name>.
+    """
+    stem = os.path.basename(path).split(".")[0]
+    raw = {}
 
     def visit(name, obj):
         if isinstance(obj, h5py.Dataset):
-            out[strip(name)] = to_complex(obj[()])
+            raw[name] = to_complex(obj[()])
         for attr, val in obj.attrs.items():
-            out[strip(name) + "/" + attr] = to_complex(np.asarray(val))
+            raw[name + "/" + attr] = to_complex(np.asarray(val))
 
     with h5py.File(path, "r") as f:
         f.visititems(visit)
-    return out
+
+    for module in (stem, FIG8_STEM_TAIL.sub("", stem)):
+        if raw and all(k.startswith(module + "_") for k in raw):
+            return {k[len(module) + 1:]: v for k, v in raw.items()}
+    return raw
 
 
 def is_fig8(data):
